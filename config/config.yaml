@@ -1,0 +1,88 @@
+# =====================================================================
+# [文件] news_ai_job/config.yaml
+# [职责] 「AI 岗位机器人」的全部配置。与 news_ai_science 完全独立，
+#        不共享任何配置变量（两个 webhook 虽同群，但各绑一个独立机器人）。
+# [说明] 本文件不含任何密钥，可以提交到公开仓库。
+#        密钥统一放项目根目录的 .env（已被 .gitignore 排除），
+#        字段对照见 .env.example；环境变量优先级最高。
+# =====================================================================
+
+project: news_ai_job
+display_name: "AI 岗位日报"
+
+# ---- 推送通道（本项目专属）----
+# [现状] 正式目标群 = iDeal工作室。两个子项目在该群各挂一个自定义机器人，
+#        token 互不复用（各自 .env 各自填，别串）。
+#        代码只读 webhook_url；webhook_2 仅作备用槽位（暂不读）。
+# 实际取值来自 .env 的 FEISHU_WEBHOOK_URL；此处留空防泄露
+webhook_url: ""
+webhook_secret: ""        # 群机器人开了「加签」才填，免签留空（env: FEISHU_WEBHOOK_SECRET）
+webhook_2: ""             # 备用槽位：换机器人时先把旧地址挪到这里留档
+
+# ---- 目标群（仅用于日志与回执标注，不参与寻址）----
+# [说明] 群机器人 webhook 在「添加机器人到群」时就已绑定到那个群，
+#        飞书不提供「按群名投递」的能力。这里写的是"这条消息应该落在哪"，
+#        推送日志会出现「已投递到群「iDeal工作室」」；若实际收到的群不同，
+#        说明 webhook_url 填的是别的群的机器人，改 URL 即可。
+chat_name: "iDeal工作室"
+
+# ---- 飞书自建应用（本项目当前不用图，保留以便后续扩展）----
+# 实际取值来自 .env 的 FEISHU_APP_ID / FEISHU_APP_SECRET
+feishu_app:
+  app_id: ""
+  app_secret: ""
+
+# ---- 大模型（OpenAI 兼容协议）----
+# 实际取值来自 .env 的 LLM_BASE_URL / LLM_API_KEY / LLM_MODEL
+llm:
+  base_url: ""
+  api_key: ""
+  model: ""
+  temperature: 0.2
+  max_tokens: 4000        # 该模型会先吃掉 reasoning_tokens，给少会把输出挤成空串
+  timeout: 90
+  retries: 1
+  # [关键] 关闭思考模式：该模型会先花 completion 预算做 reasoning，
+  # 预算被吃光就返回空串。结构化抽取不需要长思考，关掉更快更稳
+  disable_thinking: true
+
+# ---- 岗位源：Boss 直聘（唯一来源，绝不混入新闻源）----
+job_source:
+  keyword: "AI"
+  city_code: "101010100"  # 101010100=北京 101020100=上海 101280100=广州 101270100=成都
+  max_items: 10           # 列表页最多取几条卡片
+  headless: false         # Boss 对无头浏览器检测很凶，必须 False（会弹窗口，属预期）
+  # [表面] Boss 的登录态 Cookie（整段 Cookie 请求头，形如 a=1; b=2; c=3）
+  # [本质] 未登录时 Boss 把薪资抹成「元」、详情页频繁跳 security.html，
+  #        风控阈值也低得多；带上真实登录态，服务端才把这个 session 当已登录用户
+  # [后果] 实际取值来自 .env 的 BOSS_COOKIE（等价于账号凭据，不进公开仓库）；
+  #        留空则退回未登录抓取，行为与改造前完全一致
+  cookie: ""
+  fetch_detail: true      # 进详情页取完整 JD，三段式摘要才有素材
+  detail_limit: 3         # 每轮最多进几个详情页——**只算未入库的岗位**，
+                          # 已在库的老岗不占这个配额（否则新岗永远拿不到 JD）
+  extract_limit: 3        # 每轮最多做几次 LLM 抽取（控 token）
+  min_jd_chars: 60        # 正文短于这个数视为详情页没抓到，跳过不抽也不入库
+                          # （不入库 = 下轮还会重试详情页，不会留下永久空壳）
+  debug_dump: false       # 置 true 时把本轮抓到的原始内容写到 debug_job.txt
+                          # 只在排查「为什么没抽出职责/要求」时临时打开
+
+# ---- 推送 ----
+push:
+  per_run: 1              # 每次只推 1 条岗位
+  cooldown_hours: 6       # 同一条岗位再次被轮换推送的最小间隔
+
+# ---- 去重 ----
+# url 完全相同永远算重复（数据库主键，挡不住的是下面这种）：
+# Boss 换个招聘人或重新发布一次就会生成新的 job_detail id，同一个岗位
+# 于是有了新链接、能再进一次库、几天后群里又收到一遍。
+dedupe:
+  title_company_days: 3   # 最近 N 天内「同标题 + 同公司」视为同一个岗位，跳过
+                          # 比较时会忽略空格/标点/公司名后缀抖动。0 = 关闭该规则
+
+# ---- 存储与日志 ----
+storage:
+  db_path: "data/news_ai_job.db"
+logging:
+  dir: "logs"
+  level: "INFO"

@@ -1,0 +1,67 @@
+# ============================================================================
+# JobPulse（news_ai_job）容器编排
+#
+# [为什么要 Xvfb] config.yaml 里 job_source.headless = false（Boss 直聘反爬），
+#   浏览器必须有 DISPLAY 才能启动。虚拟屏不再由容器常驻启动，而是在
+#   cron 的每一轮命令里用 `xvfb-run -a` 现场创建、结束后自行回收。
+#
+# [调度方式] 容器只做常驻运行环境，定时由宿主机 crontab 负责（见下 service 注释）
+#
+# [常用命令]
+#   docker compose up -d --build      # 构建并后台启动
+#   docker compose logs -f            # 看实时日志
+#   docker compose ps                 # 看容器状态
+#   docker compose run --rm news-ai-job python main.py --once    # 只跑一轮
+#   docker compose run --rm news-ai-job python main.py --stats   # 查队列
+#   docker compose down               # 停止并删除容器（数据在 ./data 不受影响）
+#
+# [为什么用 2.4 而不是 3.x]
+#   compose 文件 3.x 已移除 mem_limit / shm_size（改由 deploy.resources 表达，
+#   而 deploy 在老版 docker-compose v1 上又被忽略）。2.4 同时被
+#   docker-compose v1（≥1.10）与 docker compose v2 支持，且保留 mem_limit，
+#   是 CentOS 7 这种老环境下最省心的选择。用 v2 CLI 只会打印一条
+#   "version is obsolete" 警告，不影响运行。
+# ============================================================================
+version: "2.4"
+
+services:
+  news-ai-job:
+    build:
+      context: .
+      args:
+        BASE_IMAGE: "${BASE_IMAGE:-docker.m.daocloud.io/library/python:3.10-slim-bullseye}"
+    image: news_ai_job:1.0
+    container_name: news_ai_job
+    restart: unless-stopped
+
+    # [调度] 容器常驻但不干活（sleep infinity），由宿主机 cron 每天 8 点唤醒：
+    #   0 8 * * * docker exec news_ai_job \
+    #       xvfb-run -a -s '-screen 0 1920x1080x24' python main.py --once \
+    #       >> /var/log/jobpulse.log 2>&1
+    #
+    # [为什么不再覆写 command] 旧版这里写的是「先 rm 掉 X 锁，再 while+sleep 轮询」，
+    #   属于"假定时任务"：容器一重启就立刻抓一轮，且计时起点永远是启动时刻。
+    #   现在单轮的虚拟屏由 xvfb-run -a 在每次 docker exec 内自行创建与回收，
+    #   X server 的生命周期与执行绑定，/tmp/.X99-lock 残留问题从根上消失，
+    #   因此本文件不再需要任何 command 覆写。
+
+    env_file:
+      - .env
+
+    environment:
+      TZ: Asia/Shanghai
+
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+      - ./output:/app/output
+
+    # Boss 直聘页面较重，给个上限避免内存被吃干（按服务器实际情况调）
+    mem_limit: 3g
+    shm_size: 1gb
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

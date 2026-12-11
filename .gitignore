@@ -1,0 +1,30 @@
+# 虚拟环境（各自独立，不进版本库）
+.venv/
+
+# 密钥：只提交 .env.example
+.env
+
+# 运行产物
+data/
+logs/
+*.db
+*.db.bak-*
+# 抓取取证（job_source.debug_dump=true 时生成，含页面原文，不入库）
+debug_job.txt
+
+# 缓存
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+*.egg-info/
+
+# 工具运行态（自动任务记忆等本机数据，不入库）
+.workbuddy/
+
+# Docker：离线浏览器内核包体积约 1.3 GB，绝不入库（脚本本体要入库）
+.docker-assets/camoufox-*.zip
+.docker-assets/*.tar.*
+output/

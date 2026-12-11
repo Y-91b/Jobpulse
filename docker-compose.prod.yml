@@ -1,0 +1,40 @@
+# 生产环境 compose：直接用本地构建好的镜像，不在服务器上重复 build
+# （服务器没有 camoufox 内核 zip，也没有构建缓存，build 会失败/极慢）
+#
+# 用法（在服务器 /opt/jobpulse 下）：
+#   docker compose -f docker-compose.prod.yml up
+services:
+  news-job:
+    image: jobpulse-news-job:latest
+    container_name: my-news-job
+    working_dir: /app
+    restart: "no"            # 一次性任务，跑完退出，由 cron 每天唤起
+    command: ["python", "src/news_ai_job/main.py", "--once"]
+    volumes:
+      # [关键] 应用从 site-packages 运行，PROJECT_ROOT=/usr/local/lib/python3.11，
+      # 去重数据库真实位置是 /usr/local/lib/python3.11/data —— 必须挂这里，
+      # 否则容器一重建历史全丢，第二天会把同样的岗位再推一遍
+      # 末尾的 :z 是 CentOS/SELinux 主机的兼容标记（重新打标签让容器可读写），
+      # 在无 SELinux 的系统上是空操作，加了不会有副作用
+      - ./data:/usr/local/lib/python3.11/data:z
+      - ./logs:/usr/local/lib/python3.11/logs:z
+      - ./data:/app/data:z
+      - ./logs:/app/logs:z
+      - ./.env:/app/.env:z    # 密钥不进镜像，只挂载
+      - ./config:/app/config:z
+      - ./config:/usr/local/lib/python3.11/config:z
+      - ./config:/usr/local/lib/python3.11/site-packages/config:z
+      # 源码挂载：改代码/加代理支持无需重建 10GB 镜像，重启容器即生效
+      - ./src/news_ai_job:/usr/local/lib/python3.11/site-packages/news_ai_job:z
+    environment:
+      - TZ=Asia/Shanghai
+      # 以下变量从同目录 .env 读取，不把密钥写进 yml
+      - FEISHU_WEBHOOK_URL=${FEISHU_WEBHOOK_URL}
+      - FEISHU_WEBHOOK_SECRET=${FEISHU_WEBHOOK_SECRET}
+      - LLM_BASE_URL=${LLM_BASE_URL}
+      - LLM_API_KEY=${LLM_API_KEY}
+      - LLM_MODEL=${LLM_MODEL}
+      # 可选：机房 IP 被 Boss 拦截时，在 .env 里加 CRAWL_PROXY=http://ip:port 即可生效
+      - CRAWL_PROXY=${CRAWL_PROXY:-}
+      - CRAWL_PROXY_USERNAME=${CRAWL_PROXY_USERNAME:-}
+      - CRAWL_PROXY_PASSWORD=${CRAWL_PROXY_PASSWORD:-}
